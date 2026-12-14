@@ -6,7 +6,7 @@ the class attrs below to inject caller-supplied values without executing
 Python here.
 
 Inputs cover STRING / INT / FLOAT / BOOLEAN / IMAGE / FILE. Outputs cover IMAGE
-(saves each batch image as PNG) and FILE (announces an arbitrary file
+(saves each batch image as PNG, or as WebP when asked) and FILE (announces an arbitrary file
 already sitting under ComfyUI's output directory — videos, 3D meshes,
 audio, archives). MASK / LATENT and the Seed input variant remain off
 the surface pending end-to-end deploy support.
@@ -81,9 +81,16 @@ def _make_input_class(type_name: str) -> type:
 
 
 class RunflowOutputImage:
-    """Runflow named output (IMAGE). Saves each image in the batch as PNG
-    to ComfyUI's output directory and emits a UI dict so the artifact lands
-    in /history outputs keyed by this node's id."""
+    """Runflow named output (IMAGE). Saves each image in the batch to
+    ComfyUI's output directory and emits a UI dict so the artifact lands
+    in /history outputs keyed by this node's id.
+
+    ``format`` picks the file type: lossless PNG (the default), or lossy
+    WebP at ``quality`` with a lossless alpha channel. ``quality`` applies
+    to WebP only."""
+
+    FORMATS = ("png", "webp")
+    WEBP_MAX_SIDE = 16383  # libwebp's per-side limit (WEBP_MAX_DIMENSION)
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -92,7 +99,12 @@ class RunflowOutputImage:
                 "output_id": ("STRING", {"default": "image_output"}),
                 "output_name": ("STRING", {"default": ""}),
                 "value": ("IMAGE",),
-            }
+            },
+            "optional": {
+                "format": (list(cls.FORMATS), {"default": "png"}),
+                "quality": ("INT", {"default": 95, "min": 1, "max": 100, "step": 1,
+                                    "tooltip": "WebP quality. PNG ignores it. WebP allows at most 16383 px per side."}),
+            },
         }
 
     RETURN_TYPES = ("IMAGE",)
@@ -104,7 +116,14 @@ class RunflowOutputImage:
     RUNFLOW_IO = "output"
     RUNFLOW_TYPE = "IMAGE"
 
-    def save(self, output_id, output_name, value):
+    def save(self, output_id, output_name, value, format="png", quality=95):
+        if format not in self.FORMATS:
+            raise ValueError(f"RunflowOutputImage: format must be one of {self.FORMATS}, got {format!r}.")
+        if format == "webp" and max(value.shape[1], value.shape[2]) > self.WEBP_MAX_SIDE:
+            raise ValueError(
+                f"RunflowOutputImage: WebP allows at most {self.WEBP_MAX_SIDE} px per side, "
+                f"got {value.shape[2]}x{value.shape[1]}. Use format=png for larger images."
+            )
         full_folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
             output_id, folder_paths.get_output_directory(),
             value.shape[2], value.shape[1],
@@ -114,8 +133,11 @@ class RunflowOutputImage:
         for image in value:
             arr = 255.0 * image.cpu().numpy()
             img = PILImage.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-            file = f"{filename}_{counter:05}_.png"
-            img.save(os.path.join(full_folder, file), compress_level=4)
+            file = f"{filename}_{counter:05}_.{format}"
+            if format == "webp":
+                img.save(os.path.join(full_folder, file), quality=quality)
+            else:
+                img.save(os.path.join(full_folder, file), compress_level=4)
             results.append({"filename": file, "subfolder": subfolder, "type": "output"})
             counter += 1
         return {"ui": {"images": results}, "result": (value,)}

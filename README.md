@@ -149,7 +149,7 @@ Locally each input is a pass-through; at deploy time the rewriter injects caller
 
 | Node | Class | Default ID | What it does |
 |---|---|---|---|
-| `Runflow Output (Image)` | `RunflowOutputImage` | `image_output` | Saves each image in the batch as PNG to `output/`. |
+| `Runflow Output (Image)` | `RunflowOutputImage` | `image_output` | Saves each image in the batch to `output/` as PNG (default) or WebP. WebP is lossy at `quality` (default 95) with lossless alpha, and allows at most 16383 px per side. |
 | `Runflow Output (File)` | `RunflowOutputFile` | `file_output` | Marks a file already written under `output/` (by an upstream save-* node) as the run's deliverable. Use for video, 3D meshes, audio, archives, etc. |
 
 ### Encoder bridges (Runflow/Save category)
