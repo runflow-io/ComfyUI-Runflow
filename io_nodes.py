@@ -90,6 +90,7 @@ class RunflowOutputImage:
     to WebP only."""
 
     FORMATS = ("png", "webp")
+    WEBP_MAX_SIDE = 16383  # libwebp's per-side limit (WEBP_MAX_DIMENSION)
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -102,7 +103,7 @@ class RunflowOutputImage:
             "optional": {
                 "format": (list(cls.FORMATS), {"default": "png"}),
                 "quality": ("INT", {"default": 95, "min": 1, "max": 100, "step": 1,
-                                    "tooltip": "WebP quality. PNG ignores it."}),
+                                    "tooltip": "WebP quality. PNG ignores it. WebP allows at most 16383 px per side."}),
             },
         }
 
@@ -118,6 +119,11 @@ class RunflowOutputImage:
     def save(self, output_id, output_name, value, format="png", quality=95):
         if format not in self.FORMATS:
             raise ValueError(f"RunflowOutputImage: format must be one of {self.FORMATS}, got {format!r}.")
+        if format == "webp" and max(value.shape[1], value.shape[2]) > self.WEBP_MAX_SIDE:
+            raise ValueError(
+                f"RunflowOutputImage: WebP allows at most {self.WEBP_MAX_SIDE} px per side, "
+                f"got {value.shape[2]}x{value.shape[1]}. Use format=png for larger images."
+            )
         full_folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
             output_id, folder_paths.get_output_directory(),
             value.shape[2], value.shape[1],
